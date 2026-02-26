@@ -12,14 +12,19 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Optional
 
+import os
+
 import requests
 import yfinance as yf
+from dotenv import load_dotenv
 from flask import Flask, jsonify, render_template, render_template_string
+
+load_dotenv()
 
 # ─────────────────────────────────────────
 # CONFIG
 # ─────────────────────────────────────────
-API_KEY  = "33ad37dc8c2944d7bec281e7c9a378ab"
+API_KEY  = os.getenv("MARKETSTACK_API_KEY")
 BASE_V1  = "http://api.marketstack.com/v1"    # v1 = supports all exchanges (XPAR, XFRA...) on free tier
 BASE_V2  = "https://api.marketstack.com/v2"  # v2 = US stocks only on free tier
 DB_PATH  = Path(__file__).parent / "screener.db"
