@@ -170,6 +170,15 @@
     .btn-primary:hover { opacity: .85; transform: translateY(-1px); }
     .btn-primary:active { transform: translateY(0); }
     .btn-primary:disabled { opacity: .4; cursor: not-allowed; transform: none; }
+    .btn-outline {
+      background: var(--card);
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+    .btn-outline:hover {
+      border-color: var(--accent);
+      color: var(--accent);
+    }
 
     /* ── PROGRESS ── */
     #progress-bar-wrap {
@@ -579,6 +588,82 @@
     .signal-badge.bear { background: rgba(255,77,109,.15);  color: var(--red); }
     .signal-badge.neut { background: rgba(244,185,66,.12);  color: var(--yellow); }
 
+    /* ── SETTINGS ── */
+    .settings-wrap {
+      display: none;
+      padding: 0 32px 36px;
+    }
+    .settings-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 18px;
+      margin-bottom: 14px;
+    }
+    .settings-title {
+      font-size: 14px;
+      font-weight: 700;
+      margin-bottom: 10px;
+    }
+    .settings-sub {
+      color: var(--text-dim);
+      font-size: 12px;
+      margin-bottom: 14px;
+    }
+    .settings-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(160px, 1fr));
+      gap: 10px 14px;
+    }
+    .settings-grid label {
+      font-size: 11px;
+      color: var(--text-dim);
+      display: block;
+      margin-bottom: 5px;
+      text-transform: uppercase;
+      letter-spacing: .4px;
+    }
+    .settings-grid input,
+    .settings-grid select {
+      width: 100%;
+      background: var(--surface);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 7px 10px;
+      font-size: 12px;
+      outline: none;
+    }
+    .settings-grid input:focus,
+    .settings-grid select:focus {
+      border-color: var(--accent);
+    }
+    .settings-actions {
+      display: flex;
+      gap: 10px;
+      margin-top: 12px;
+      flex-wrap: wrap;
+    }
+    .settings-status {
+      margin-top: 10px;
+      font-size: 12px;
+      color: var(--text-dim);
+      min-height: 16px;
+    }
+    .settings-discovery-output {
+      margin-top: 10px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px;
+      font-family: 'SF Mono', 'Fira Code', monospace;
+      font-size: 11px;
+      color: var(--text-dim);
+      max-height: 220px;
+      overflow: auto;
+      white-space: pre-wrap;
+    }
+
     /* responsive */
     @media(max-width:768px) {
       header { padding: 12px 16px; }
@@ -589,10 +674,122 @@
       .table-wrap { padding: 0 16px 32px; }
       #progress-bar-wrap { padding: 0 16px 10px; }
       .search-wrap input { width: 140px; }
+      .settings-wrap { padding: 0 16px 24px; }
+      .settings-grid { grid-template-columns: 1fr; }
+    }
+
+    /* ─── API KEY MODAL ─── */
+    #apikey-overlay {
+      display: none;
+      position: fixed; inset: 0;
+      background: rgba(0,0,0,.72);
+      backdrop-filter: blur(6px);
+      z-index: 9999;
+      align-items: center;
+      justify-content: center;
+    }
+    #apikey-overlay.visible { display: flex; }
+    #apikey-modal {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 36px 40px 32px;
+      width: 100%;
+      max-width: 460px;
+      box-shadow: 0 24px 64px rgba(0,0,0,.6);
+    }
+    #apikey-modal .modal-icon {
+      font-size: 2.4rem;
+      text-align: center;
+      margin-bottom: 12px;
+    }
+    #apikey-modal h2 {
+      text-align: center;
+      font-size: 1.15rem;
+      font-weight: 700;
+      color: var(--text);
+      margin: 0 0 6px;
+    }
+    #apikey-modal p {
+      text-align: center;
+      font-size: .82rem;
+      color: var(--text-dim);
+      margin: 0 0 24px;
+      line-height: 1.5;
+    }
+    #apikey-modal p a { color: var(--accent); text-decoration: none; }
+    #apikey-modal p a:hover { text-decoration: underline; }
+    #apikey-modal label {
+      display: block;
+      font-size: .78rem;
+      color: var(--text-dim);
+      margin-bottom: 6px;
+      letter-spacing: .04em;
+      text-transform: uppercase;
+    }
+    #apikey-input {
+      width: 100%;
+      box-sizing: border-box;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      color: var(--text);
+      font-size: .92rem;
+      padding: 10px 14px;
+      outline: none;
+      font-family: 'Courier New', monospace;
+      letter-spacing: .05em;
+      transition: border-color .2s;
+    }
+    #apikey-input:focus { border-color: var(--accent); }
+    #apikey-error {
+      font-size: .78rem;
+      color: var(--red);
+      min-height: 18px;
+      margin: 6px 0 18px;
+    }
+    #apikey-submit {
+      width: 100%;
+      padding: 11px;
+      background: var(--accent);
+      color: #fff;
+      font-weight: 700;
+      font-size: .9rem;
+      border: none;
+      border-radius: 8px;
+      cursor: pointer;
+      transition: opacity .2s;
+    }
+    #apikey-submit:hover { opacity: .85; }
+    #apikey-submit:disabled { opacity: .5; cursor: default; }
+    #apikey-modal .modal-hint {
+      text-align: center;
+      font-size: .74rem;
+      color: var(--muted);
+      margin-top: 14px;
     }
   </style>
 </head>
 <body>
+
+<!-- API KEY MODAL -->
+<div id="apikey-overlay">
+  <div id="apikey-modal">
+    <div class="modal-icon">🔑</div>
+    <h2>Clé API Marketstack requise</h2>
+    <p>
+      Ce screener utilise l'API <a href="https://marketstack.com" target="_blank">Marketstack</a>
+      pour récupérer les données historiques.<br>
+      Obtiens une clé gratuite (1 000 appels/mois) sur
+      <a href="https://marketstack.com/signup/free" target="_blank">marketstack.com</a>.
+    </p>
+    <label for="apikey-input">Ta clé API</label>
+    <input id="apikey-input" type="text" placeholder="ex: 33ad37dc8c2944d7bec281e7c9a378ab" autocomplete="off" spellcheck="false"/>
+    <div id="apikey-error"></div>
+    <button id="apikey-submit">Enregistrer et continuer →</button>
+    <p class="modal-hint">La clé est sauvegardée dans le fichier <code>.env</code> local, jamais transmise ailleurs.</p>
+  </div>
+</div>
 
 <!-- HEADER -->
 <header>
@@ -617,6 +814,10 @@
     <span class="tab-badge" id="badge-{{ id }}">{{ info.tickers|length }}</span>
   </div>
   {% endfor %}
+  <div class="tab" data-idx="settings" onclick="switchTab('settings')">
+    <span>⚙</span>
+    <span>Paramètres</span>
+  </div>
 </nav>
 
 <!-- TOOLBAR -->
@@ -625,11 +826,13 @@
     <div class="index-title" id="index-title">CAC 40</div>
     <div class="stock-count" id="stock-count">— valeurs</div>
   </div>
-  <div class="toolbar-right">
+  <div class="toolbar-right" id="toolbar-market-actions">
     <div class="search-wrap">
       <span class="search-icon">🔍</span>
       <input type="text" id="search-input" placeholder="Filtrer..." oninput="filterTable()">
     </div>
+    <button class="btn btn-outline" onclick="exportCurrentIndex()">Export JSON</button>
+    <button class="btn btn-outline" onclick="exportAllIndices()">Export All</button>
     <button class="btn btn-primary" id="refresh-btn" onclick="startRefresh()">
       <span>↻</span> Rafraîchir
     </button>
@@ -686,6 +889,113 @@
 <div id="retry-banner" style="display:none;margin:0 32px 12px;padding:10px 16px;justify-content:space-between;align-items:center;background:rgba(244,185,66,.08);border:1px solid rgba(244,185,66,.25);border-radius:8px;font-size:12px;color:#f4b942;">
   <span id="retry-banner-text"></span>
   <button class="btn" style="background:rgba(244,185,66,.18);color:#f4b942;border:1px solid rgba(244,185,66,.3);padding:5px 12px;font-size:11px" onclick="startRetry()">↻ Relancer les erreurs</button>
+</div>
+
+<!-- SETTINGS PANEL -->
+<div class="settings-wrap" id="settings-wrap">
+  <div class="settings-card">
+    <div class="settings-title">Méthode de scoring</div>
+    <div class="settings-sub">Ajuste les poids des signaux et les seuils de recommandation. Après sauvegarde, relance un refresh pour recalculer.</div>
+    <div class="settings-grid">
+      <div>
+        <label>Profil</label>
+        <select id="st-profile" onchange="applySelectedProfile()">
+          <option value="balanced">Balanced</option>
+          <option value="trend_following">Trend Following</option>
+          <option value="mean_reversion">Mean Reversion</option>
+        </select>
+      </div>
+      <div>
+        <label>RSI Oversold</label>
+        <input type="number" step="0.1" id="st-rsi-oversold">
+      </div>
+      <div>
+        <label>RSI Overbought</label>
+        <input type="number" step="0.1" id="st-rsi-overbought">
+      </div>
+
+      <div>
+        <label>Poids RSI</label>
+        <input type="number" step="0.1" id="st-w-rsi">
+      </div>
+      <div>
+        <label>Poids MACD</label>
+        <input type="number" step="0.1" id="st-w-macd">
+      </div>
+      <div>
+        <label>Poids EMA20</label>
+        <input type="number" step="0.1" id="st-w-ema20">
+      </div>
+      <div>
+        <label>Poids EMA50</label>
+        <input type="number" step="0.1" id="st-w-ema50">
+      </div>
+      <div>
+        <label>Poids EMA200</label>
+        <input type="number" step="0.1" id="st-w-ema200">
+      </div>
+      <div>
+        <label>Poids Bollinger</label>
+        <input type="number" step="0.1" id="st-w-bollinger">
+      </div>
+      <div>
+        <label>Poids Golden/Death Cross</label>
+        <input type="number" step="0.1" id="st-w-cross">
+      </div>
+      <div>
+        <label>Seuil Strong Buy</label>
+        <input type="number" step="0.1" id="st-th-strong-buy">
+      </div>
+      <div>
+        <label>Seuil Buy</label>
+        <input type="number" step="0.1" id="st-th-buy">
+      </div>
+      <div>
+        <label>Seuil Sell</label>
+        <input type="number" step="0.1" id="st-th-sell">
+      </div>
+      <div>
+        <label>Seuil Strong Sell</label>
+        <input type="number" step="0.1" id="st-th-strong-sell">
+      </div>
+      <div>
+        <label>Inclure neutres (0/1)</label>
+        <input type="number" step="1" min="0" max="1" id="st-include-neutral">
+      </div>
+    </div>
+    <div class="settings-actions">
+      <button class="btn btn-primary" onclick="saveScoringSettings()">Sauvegarder</button>
+      <button class="btn btn-outline" onclick="resetScoringSettings()">Reset défaut</button>
+    </div>
+    <div class="settings-status" id="settings-status"></div>
+  </div>
+
+  <div class="settings-card">
+    <div class="settings-title">Découverte sous-jacents via Marketstack</div>
+    <div class="settings-sub">Teste la récupération des symboles par exchange. Attention: ce n’est pas une liste officielle de constituants d’indice.</div>
+    <div class="settings-grid">
+      <div>
+        <label>Indice</label>
+        <select id="ms-index">
+          {% for id, info in indices.items() %}
+          <option value="{{ id }}">{{ info.label }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div>
+        <label>Limit / page</label>
+        <input type="number" step="1" min="10" max="1000" id="ms-limit" value="200">
+      </div>
+      <div>
+        <label>Max pages</label>
+        <input type="number" step="1" min="1" max="15" id="ms-pages" value="3">
+      </div>
+    </div>
+    <div class="settings-actions">
+      <button class="btn btn-outline" onclick="runMarketstackDiscovery()">Lancer test</button>
+    </div>
+    <div class="settings-discovery-output" id="ms-output">Aucun test lancé.</div>
+  </div>
 </div>
 
 <!-- MAIN TABLE -->
@@ -757,19 +1067,50 @@
 <script>
 // ─── STATE ───────────────────────────────
 let currentIdx  = '{{ indices.keys()|list|first }}';
+let activeTab   = currentIdx;
 let allStocks   = [];
 let sortCol     = 'score';
 let sortDir     = 1;    // 1 = DESC (largest first), -1 = ASC
 let pollTimer   = null;
 let searchQuery = '';
 let isLoading   = false;
+let scoringProfiles = {};
+
+function showMarketView() {
+  document.getElementById('toolbar-market-actions').style.display = 'flex';
+  document.getElementById('settings-wrap').style.display = 'none';
+  document.getElementById('table-wrap').style.display = '';
+  const rb = document.getElementById('retry-banner');
+  if (rb) rb.style.display = 'none';
+}
+
+function showSettingsView() {
+  document.getElementById('toolbar-market-actions').style.display = 'none';
+  document.getElementById('progress-bar-wrap').style.display = 'none';
+  document.getElementById('summary-bar').style.display = 'none';
+  const rb = document.getElementById('retry-banner');
+  if (rb) rb.style.display = 'none';
+  document.getElementById('settings-wrap').style.display = '';
+  document.getElementById('table-wrap').style.display = 'none';
+  document.getElementById('index-title').textContent = 'Paramètres scoring';
+  document.getElementById('stock-count').textContent = 'Configuration';
+}
 
 // ─── TABS ────────────────────────────────
 function switchTab(idx) {
-  currentIdx = idx;
+  activeTab = idx;
   document.querySelectorAll('.tab').forEach(t => {
     t.classList.toggle('active', t.dataset.idx === idx);
   });
+
+  if (idx === 'settings') {
+    showSettingsView();
+    loadScoringSettings();
+    return;
+  }
+
+  showMarketView();
+  currentIdx = idx;
   searchQuery = '';
   document.getElementById('search-input').value = '';
   // reset scroll BEFORE showing skeleton so header is at top immediately
@@ -809,6 +1150,14 @@ async function loadData(idx, showSkeleton = false) {
     console.error(e);
     isLoading = false;
   }
+}
+
+function exportCurrentIndex() {
+  window.location.href = `/api/export/${currentIdx}.json`;
+}
+
+function exportAllIndices() {
+  window.location.href = '/api/export/all.json';
 }
 
 function showSkeletonRows(count = 12) {
@@ -1043,6 +1392,149 @@ function renderSummary() {
   }
 }
 
+// ─── SETTINGS ────────────────────────────
+function fillScoringForm(settings) {
+  if (!settings) return;
+  document.getElementById('st-profile').value = settings.profile || 'balanced';
+  document.getElementById('st-rsi-oversold').value = settings.rsi?.oversold ?? 30;
+  document.getElementById('st-rsi-overbought').value = settings.rsi?.overbought ?? 70;
+  document.getElementById('st-w-rsi').value = settings.weights?.rsi ?? 1;
+  document.getElementById('st-w-macd').value = settings.weights?.macd ?? 1;
+  document.getElementById('st-w-ema20').value = settings.weights?.ema20 ?? 1;
+  document.getElementById('st-w-ema50').value = settings.weights?.ema50 ?? 1;
+  document.getElementById('st-w-ema200').value = settings.weights?.ema200 ?? 1;
+  document.getElementById('st-w-bollinger').value = settings.weights?.bollinger ?? 1;
+  document.getElementById('st-w-cross').value = settings.weights?.cross ?? 1;
+  document.getElementById('st-th-strong-buy').value = settings.thresholds?.strong_buy ?? 60;
+  document.getElementById('st-th-buy').value = settings.thresholds?.buy ?? 20;
+  document.getElementById('st-th-sell').value = settings.thresholds?.sell ?? -20;
+  document.getElementById('st-th-strong-sell').value = settings.thresholds?.strong_sell ?? -60;
+  document.getElementById('st-include-neutral').value = settings.include_neutral_in_total ? 1 : 0;
+}
+
+function collectScoringForm() {
+  return {
+    profile: document.getElementById('st-profile').value,
+    rsi: {
+      oversold: Number(document.getElementById('st-rsi-oversold').value),
+      overbought: Number(document.getElementById('st-rsi-overbought').value),
+    },
+    weights: {
+      rsi: Number(document.getElementById('st-w-rsi').value),
+      macd: Number(document.getElementById('st-w-macd').value),
+      ema20: Number(document.getElementById('st-w-ema20').value),
+      ema50: Number(document.getElementById('st-w-ema50').value),
+      ema200: Number(document.getElementById('st-w-ema200').value),
+      bollinger: Number(document.getElementById('st-w-bollinger').value),
+      cross: Number(document.getElementById('st-w-cross').value),
+    },
+    thresholds: {
+      strong_buy: Number(document.getElementById('st-th-strong-buy').value),
+      buy: Number(document.getElementById('st-th-buy').value),
+      sell: Number(document.getElementById('st-th-sell').value),
+      strong_sell: Number(document.getElementById('st-th-strong-sell').value),
+    },
+    include_neutral_in_total: Number(document.getElementById('st-include-neutral').value) === 1,
+  };
+}
+
+function setSettingsStatus(msg, isError = false) {
+  const el = document.getElementById('settings-status');
+  el.textContent = msg || '';
+  el.style.color = isError ? 'var(--red)' : 'var(--text-dim)';
+}
+
+async function loadScoringSettings() {
+  setSettingsStatus('Chargement des paramètres…');
+  try {
+    const res = await fetch('/api/settings/scoring');
+    const data = await res.json();
+    scoringProfiles = data.profiles || {};
+    fillScoringForm(data.settings);
+    setSettingsStatus('Paramètres chargés.');
+  } catch (e) {
+    setSettingsStatus('Erreur de chargement des paramètres.', true);
+  }
+}
+
+function applySelectedProfile() {
+  const profile = document.getElementById('st-profile').value;
+  const p = scoringProfiles[profile];
+  if (!p) return;
+  document.getElementById('st-w-rsi').value = p.weights?.rsi ?? 1;
+  document.getElementById('st-w-macd').value = p.weights?.macd ?? 1;
+  document.getElementById('st-w-ema20').value = p.weights?.ema20 ?? 1;
+  document.getElementById('st-w-ema50').value = p.weights?.ema50 ?? 1;
+  document.getElementById('st-w-ema200').value = p.weights?.ema200 ?? 1;
+  document.getElementById('st-w-bollinger').value = p.weights?.bollinger ?? 1;
+  document.getElementById('st-w-cross').value = p.weights?.cross ?? 1;
+  document.getElementById('st-th-strong-buy').value = p.thresholds?.strong_buy ?? 60;
+  document.getElementById('st-th-buy').value = p.thresholds?.buy ?? 20;
+  document.getElementById('st-th-sell').value = p.thresholds?.sell ?? -20;
+  document.getElementById('st-th-strong-sell').value = p.thresholds?.strong_sell ?? -60;
+  setSettingsStatus(`Preset "${profile}" appliqué (non sauvegardé).`);
+}
+
+async function saveScoringSettings() {
+  setSettingsStatus('Sauvegarde des paramètres…');
+  try {
+    const payload = collectScoringForm();
+    const res = await fetch('/api/settings/scoring', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Save failed');
+    fillScoringForm(data.settings);
+    setSettingsStatus('Paramètres sauvegardés. Lance un refresh pour recalculer.');
+  } catch (e) {
+    setSettingsStatus('Erreur de sauvegarde.', true);
+  }
+}
+
+async function resetScoringSettings() {
+  setSettingsStatus('Reset des paramètres…');
+  try {
+    const res = await fetch('/api/settings/scoring', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ reset: true }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Reset failed');
+    fillScoringForm(data.settings);
+    setSettingsStatus('Paramètres réinitialisés.');
+  } catch (e) {
+    setSettingsStatus('Erreur de réinitialisation.', true);
+  }
+}
+
+async function runMarketstackDiscovery() {
+  const idx = document.getElementById('ms-index').value;
+  const limit = Number(document.getElementById('ms-limit').value) || 200;
+  const maxPages = Number(document.getElementById('ms-pages').value) || 3;
+  const out = document.getElementById('ms-output');
+  out.textContent = 'Requête en cours…';
+  try {
+    const res = await fetch(`/api/marketstack/underlyings/${idx}?limit=${limit}&max_pages=${maxPages}`);
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Discovery failed');
+    const preview = (data.marketstack_candidates || []).slice(0, 40).map(
+      x => `${x.ticker} | ${x.name || '-'} | ${x.exchange || '-'}`
+    );
+    out.textContent =
+      `Index: ${data.label}\n` +
+      `Manual constituents: ${data.manual_constituents_count}\n` +
+      `Marketstack candidates: ${data.marketstack_candidates_count}\n` +
+      `Manual found in candidates: ${data.manual_found_in_candidates}\n\n` +
+      `${data.note}\n\n` +
+      `Preview (first 40):\n${preview.join('\n')}`;
+  } catch (e) {
+    out.textContent = `Erreur: ${e.message || e}`;
+  }
+}
+
 // ─── DETAIL MODAL ────────────────────────
 function openModal(s) {
   const score = s.score !== null && s.score !== undefined ? s.score : null;
@@ -1148,6 +1640,7 @@ async function startRetry() {
 
 // ─── REFRESH ─────────────────────────────
 async function startRefresh() {
+  if (activeTab === 'settings') return;
   const btn = document.getElementById('refresh-btn');
   btn.disabled = true;
   btn.innerHTML = '<span class="spinner"></span> En cours…';
@@ -1196,7 +1689,7 @@ async function pollStatus() {
       data.running ? 'Chargement en cours…' : 'Terminé ✓';
 
     // refresh table progressively as rows come in
-    if (data.idx === currentIdx) loadData(currentIdx, false);
+    if (activeTab !== 'settings' && data.idx === currentIdx) loadData(currentIdx, false);
 
     if (data.running) {
       pollTimer = setTimeout(pollStatus, 800);
@@ -1226,8 +1719,60 @@ function formatVol(n) {
   return Math.round(n).toLocaleString('fr-FR');
 }
 
+// ─── API KEY MODAL ───────────────────────
+async function checkApiKey() {
+  try {
+    const r = await fetch('/api/config/status');
+    const d = await r.json();
+    if (!d.has_key) showApiKeyModal();
+  } catch(_) {}
+}
+
+function showApiKeyModal() {
+  document.getElementById('apikey-overlay').classList.add('visible');
+  document.getElementById('apikey-input').focus();
+}
+
+function hideApiKeyModal() {
+  document.getElementById('apikey-overlay').classList.remove('visible');
+}
+
+document.getElementById('apikey-submit').addEventListener('click', async () => {
+  const key   = document.getElementById('apikey-input').value.trim();
+  const errEl = document.getElementById('apikey-error');
+  const btn   = document.getElementById('apikey-submit');
+  errEl.textContent = '';
+  if (!key) { errEl.textContent = 'Saisis une clé valide.'; return; }
+  btn.disabled = true;
+  btn.textContent = 'Enregistrement…';
+  try {
+    const r = await fetch('/api/config/key', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({key}),
+    });
+    const d = await r.json();
+    if (d.ok) {
+      hideApiKeyModal();
+    } else {
+      errEl.textContent = d.error || 'Erreur inconnue.';
+      btn.disabled = false;
+      btn.textContent = 'Enregistrer et continuer →';
+    }
+  } catch(_) {
+    errEl.textContent = 'Impossible de contacter le serveur.';
+    btn.disabled = false;
+    btn.textContent = 'Enregistrer et continuer →';
+  }
+});
+
+document.getElementById('apikey-input').addEventListener('keydown', e => {
+  if (e.key === 'Enter') document.getElementById('apikey-submit').click();
+});
+
 // ─── INIT ────────────────────────────────
 document.addEventListener('DOMContentLoaded', async () => {
+  await checkApiKey();
   // check if a refresh is already running (e.g. page reload mid-fetch)
   try {
     const r = await fetch('/api/refresh/status');
@@ -1243,7 +1788,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   loadData(currentIdx, true);
   // auto-refresh every 5 min if no manual refresh running
   setInterval(() => {
-    if (!document.getElementById('refresh-btn').disabled) {
+    if (activeTab !== 'settings' && !document.getElementById('refresh-btn').disabled) {
       loadData(currentIdx, false);
     }
   }, 300_000);

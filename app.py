@@ -10,14 +10,14 @@ import threading
 import time
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
 
 import os
 
 import requests
 import yfinance as yf
 from dotenv import load_dotenv
-from flask import Flask, jsonify, render_template, render_template_string
+from flask import Flask, jsonify, make_response, render_template, request
 
 load_dotenv()
 
@@ -28,6 +28,7 @@ API_KEY  = os.getenv("MARKETSTACK_API_KEY")
 BASE_V1  = "http://api.marketstack.com/v1"    # v1 = supports all exchanges (XPAR, XFRA...) on free tier
 BASE_V2  = "https://api.marketstack.com/v2"  # v2 = US stocks only on free tier
 DB_PATH  = Path(__file__).parent / "screener.db"
+SCORING_SETTINGS_PATH = Path(__file__).parent / "scoring_settings.json"
 DELAY    = 0.5  # seconds between API calls
 
 # ─────────────────────────────────────────
@@ -211,10 +212,132 @@ INDICES = {
     "nasdaq100":{"label": "NASDAQ 100","tickers": NASDAQ100,"flag": "🇺🇸"},
 }
 
+SCORING_PROFILES = {
+    "balanced": {
+        "weights": {
+            "rsi": 1.0, "macd": 1.0, "ema20": 1.0, "ema50": 1.0,
+            "ema200": 1.0, "bollinger": 1.0, "cross": 1.0,
+        },
+        "thresholds": {
+            "strong_buy": 60.0, "buy": 20.0, "sell": -20.0, "strong_sell": -60.0,
+        },
+    },
+    "trend_following": {
+        "weights": {
+            "rsi": 0.6, "macd": 1.2, "ema20": 1.3, "ema50": 1.4,
+            "ema200": 1.6, "bollinger": 0.4, "cross": 1.8,
+        },
+        "thresholds": {
+            "strong_buy": 55.0, "buy": 15.0, "sell": -15.0, "strong_sell": -55.0,
+        },
+    },
+    "mean_reversion": {
+        "weights": {
+            "rsi": 1.8, "macd": 0.8, "ema20": 0.7, "ema50": 0.7,
+            "ema200": 0.6, "bollinger": 1.8, "cross": 0.5,
+        },
+        "thresholds": {
+            "strong_buy": 50.0, "buy": 18.0, "sell": -18.0, "strong_sell": -50.0,
+        },
+    },
+}
+
+DEFAULT_SCORING_SETTINGS = {
+    "profile": "balanced",
+    "weights": SCORING_PROFILES["balanced"]["weights"],
+    "thresholds": SCORING_PROFILES["balanced"]["thresholds"],
+    "rsi": {"oversold": 30.0, "overbought": 70.0},
+    "include_neutral_in_total": True,
+}
+
 # ─────────────────────────────────────────
 # FLASK
 # ─────────────────────────────────────────
 app = Flask(__name__)
+
+
+def _json_clone(obj: Any) -> Any:
+    return json.loads(json.dumps(obj))
+
+
+def _merge_dict(base: dict, updates: dict) -> dict:
+    out = _json_clone(base)
+    for k, v in updates.items():
+        if isinstance(v, dict) and isinstance(out.get(k), dict):
+            out[k] = _merge_dict(out[k], v)
+        else:
+            out[k] = v
+    return out
+
+
+def _as_float(value: Any, fallback: float) -> float:
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return fallback
+
+
+def _as_int(value: Any, fallback: int) -> int:
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return fallback
+
+
+def validate_scoring_settings(raw: dict) -> dict:
+    settings = _merge_dict(DEFAULT_SCORING_SETTINGS, raw or {})
+
+    profile = settings.get("profile")
+    if profile not in SCORING_PROFILES:
+        profile = "balanced"
+    settings["profile"] = profile
+
+    default_weights = SCORING_PROFILES[profile]["weights"]
+    merged_weights = _merge_dict(default_weights, settings.get("weights", {}))
+    weights = {}
+    for key, default_val in default_weights.items():
+        weights[key] = max(0.0, min(5.0, _as_float(merged_weights.get(key), default_val)))
+    settings["weights"] = weights
+
+    default_thr = SCORING_PROFILES[profile]["thresholds"]
+    merged_thr = _merge_dict(default_thr, settings.get("thresholds", {}))
+    thresholds = {
+        "strong_buy": _as_float(merged_thr.get("strong_buy"), default_thr["strong_buy"]),
+        "buy": _as_float(merged_thr.get("buy"), default_thr["buy"]),
+        "sell": _as_float(merged_thr.get("sell"), default_thr["sell"]),
+        "strong_sell": _as_float(merged_thr.get("strong_sell"), default_thr["strong_sell"]),
+    }
+    thresholds["strong_buy"] = max(thresholds["strong_buy"], thresholds["buy"])
+    thresholds["strong_sell"] = min(thresholds["strong_sell"], thresholds["sell"])
+    thresholds["buy"] = min(thresholds["buy"], thresholds["strong_buy"])
+    thresholds["sell"] = max(thresholds["sell"], thresholds["strong_sell"])
+    settings["thresholds"] = thresholds
+
+    rsi_cfg = _merge_dict(DEFAULT_SCORING_SETTINGS["rsi"], settings.get("rsi", {}))
+    oversold = max(1.0, min(49.0, _as_float(rsi_cfg.get("oversold"), 30.0)))
+    overbought = max(51.0, min(99.0, _as_float(rsi_cfg.get("overbought"), 70.0)))
+    if overbought <= oversold:
+        overbought = min(99.0, oversold + 10.0)
+    settings["rsi"] = {"oversold": oversold, "overbought": overbought}
+
+    settings["include_neutral_in_total"] = bool(settings.get("include_neutral_in_total", True))
+    return settings
+
+
+def load_scoring_settings() -> dict:
+    if SCORING_SETTINGS_PATH.exists():
+        try:
+            return validate_scoring_settings(json.loads(SCORING_SETTINGS_PATH.read_text()))
+        except Exception as e:
+            print(f"  scoring settings load error: {e}")
+    return validate_scoring_settings(_json_clone(DEFAULT_SCORING_SETTINGS))
+
+
+def save_scoring_settings(settings: dict) -> None:
+    SCORING_SETTINGS_PATH.write_text(json.dumps(settings, indent=2))
+
+
+SCORING_SETTINGS = load_scoring_settings()
 
 # ─────────────────────────────────────────
 # DATABASE
@@ -355,7 +478,8 @@ def bollinger(prices: list, period=20, num_std=2.0):
     return upper, mid, lower
 
 
-def compute_score(closes: list, volumes: list):
+def compute_score(closes: list, volumes: list, settings: Optional[dict] = None):
+    cfg = validate_scoring_settings(settings or SCORING_SETTINGS)
     if len(closes) < 30:
         return 0, "N/A", [], 0, 0
 
@@ -364,7 +488,7 @@ def compute_score(closes: list, volumes: list):
     e200 = ema(closes, 200)
     rsi_vals = rsi(closes, 14)
     macd_l, macd_s = macd_calc(closes)
-    bb_u, bb_m, bb_l = bollinger(closes, 20)
+    bb_u, _, bb_l = bollinger(closes, 20)
 
     px = closes[-1]
     rsi_now = next((v for v in reversed(rsi_vals) if v is not None), None)
@@ -376,77 +500,94 @@ def compute_score(closes: list, volumes: list):
     bb_u_now = next((v for v in reversed(bb_u) if v is not None), None)
     bb_l_now = next((v for v in reversed(bb_l) if v is not None), None)
 
+    weights = cfg["weights"]
     signals = []
 
-    # RSI
-    if rsi_now is not None:
-        if rsi_now < 30:
-            signals.append({"label": "↑", "name": "RSI Oversold", "detail": f"RSI={rsi_now:.1f}", "kind": "bull"})
-        elif rsi_now > 70:
-            signals.append({"label": "↓", "name": "RSI Overbought", "detail": f"RSI={rsi_now:.1f}", "kind": "bear"})
-        else:
-            signals.append({"label": "→", "name": "RSI Neutral", "detail": f"RSI={rsi_now:.1f}", "kind": "neut"})
+    def add_signal(key: str, label: str, name: str, detail: str, kind: str):
+        signals.append({
+            "key": key,
+            "label": label,
+            "name": name,
+            "detail": detail,
+            "kind": kind,
+            "weight": round(weights.get(key, 1.0), 3),
+        })
 
-    # MACD
+    rsi_oversold = cfg["rsi"]["oversold"]
+    rsi_overbought = cfg["rsi"]["overbought"]
+
+    if rsi_now is not None:
+        if rsi_now < rsi_oversold:
+            add_signal("rsi", "↑", "RSI Oversold", f"RSI={rsi_now:.1f}", "bull")
+        elif rsi_now > rsi_overbought:
+            add_signal("rsi", "↓", "RSI Overbought", f"RSI={rsi_now:.1f}", "bear")
+        else:
+            add_signal("rsi", "→", "RSI Neutral", f"RSI={rsi_now:.1f}", "neut")
+
     if macd_now is not None and macd_sig is not None:
         if macd_now > macd_sig:
-            signals.append({"label": "↑", "name": "MACD Bullish", "detail": f"MACD>{macd_sig:.3f}", "kind": "bull"})
+            add_signal("macd", "↑", "MACD Bullish", f"MACD>{macd_sig:.3f}", "bull")
         else:
-            signals.append({"label": "↓", "name": "MACD Bearish", "detail": f"MACD<{macd_sig:.3f}", "kind": "bear"})
+            add_signal("macd", "↓", "MACD Bearish", f"MACD<{macd_sig:.3f}", "bear")
 
-    # Price vs EMA20
-    if e20_now:
+    if e20_now is not None:
         if px > e20_now:
-            signals.append({"label": "↑", "name": "Above EMA20", "detail": f"px>{e20_now:.2f}", "kind": "bull"})
+            add_signal("ema20", "↑", "Above EMA20", f"px>{e20_now:.2f}", "bull")
         else:
-            signals.append({"label": "↓", "name": "Below EMA20", "detail": f"px<{e20_now:.2f}", "kind": "bear"})
+            add_signal("ema20", "↓", "Below EMA20", f"px<{e20_now:.2f}", "bear")
 
-    # Price vs EMA50
-    if e50_now:
+    if e50_now is not None:
         if px > e50_now:
-            signals.append({"label": "↑", "name": "Above EMA50", "detail": f"px>{e50_now:.2f}", "kind": "bull"})
+            add_signal("ema50", "↑", "Above EMA50", f"px>{e50_now:.2f}", "bull")
         else:
-            signals.append({"label": "↓", "name": "Below EMA50", "detail": f"px<{e50_now:.2f}", "kind": "bear"})
+            add_signal("ema50", "↓", "Below EMA50", f"px<{e50_now:.2f}", "bear")
 
-    # Price vs EMA200
-    if e200_now:
+    if e200_now is not None:
         if px > e200_now:
-            signals.append({"label": "↑", "name": "Above EMA200", "detail": f"px>{e200_now:.2f}", "kind": "bull"})
+            add_signal("ema200", "↑", "Above EMA200", f"px>{e200_now:.2f}", "bull")
         else:
-            signals.append({"label": "↓", "name": "Below EMA200", "detail": f"px<{e200_now:.2f}", "kind": "bear"})
+            add_signal("ema200", "↓", "Below EMA200", f"px<{e200_now:.2f}", "bear")
 
-    # Bollinger
-    if bb_u_now and bb_l_now:
+    if bb_u_now is not None and bb_l_now is not None:
         if px < bb_l_now:
-            signals.append({"label": "↑", "name": "BB Oversold", "detail": "px<BB lower", "kind": "bull"})
+            add_signal("bollinger", "↑", "BB Oversold", "px<BB lower", "bull")
         elif px > bb_u_now:
-            signals.append({"label": "↓", "name": "BB Overbought", "detail": "px>BB upper", "kind": "bear"})
+            add_signal("bollinger", "↓", "BB Overbought", "px>BB upper", "bear")
         else:
-            signals.append({"label": "→", "name": "BB Neutral", "detail": "Inside bands", "kind": "neut"})
+            add_signal("bollinger", "→", "BB Neutral", "Inside bands", "neut")
 
-    # EMA50/200 cross
-    if e50_now and e200_now:
+    if e50_now is not None and e200_now is not None:
         if e50_now > e200_now:
-            signals.append({"label": "↑", "name": "Golden Cross", "detail": "EMA50>EMA200", "kind": "bull"})
+            add_signal("cross", "↑", "Golden Cross", "EMA50>EMA200", "bull")
         else:
-            signals.append({"label": "↓", "name": "Death Cross", "detail": "EMA50<EMA200", "kind": "bear"})
+            add_signal("cross", "↓", "Death Cross", "EMA50<EMA200", "bear")
 
     bulls = sum(1 for s in signals if s["kind"] == "bull")
     bears = sum(1 for s in signals if s["kind"] == "bear")
-    total = len(signals)
 
-    if total == 0:
+    if not signals:
         return 0, "N/A", signals, 0, 0
 
-    raw = (bulls - bears) / total * 100
+    bull_weight = sum(s["weight"] for s in signals if s["kind"] == "bull")
+    bear_weight = sum(s["weight"] for s in signals if s["kind"] == "bear")
+    if cfg["include_neutral_in_total"]:
+        total_weight = sum(s["weight"] for s in signals)
+    else:
+        total_weight = bull_weight + bear_weight
 
-    if raw >= 60:
+    if total_weight <= 0:
+        return 0, "N/A", signals, bulls, bears
+
+    raw = (bull_weight - bear_weight) / total_weight * 100
+    thresholds = cfg["thresholds"]
+
+    if raw >= thresholds["strong_buy"]:
         reco = "STRONG BUY"
-    elif raw >= 20:
+    elif raw >= thresholds["buy"]:
         reco = "BUY"
-    elif raw <= -60:
+    elif raw <= thresholds["strong_sell"]:
         reco = "STRONG SELL"
-    elif raw <= -20:
+    elif raw <= thresholds["sell"]:
         reco = "SELL"
     else:
         reco = "NEUTRAL"
@@ -568,7 +709,7 @@ def fetch_one(idx: str, ticker: str, name: str):
         week_chg = round((closes[-1] / closes[-6] - 1) * 100, 2)
 
     # Score
-    score, reco, signals, bulls, bears = compute_score(closes, volumes)
+    score, reco, signals, bulls, bears = compute_score(closes, volumes, SCORING_SETTINGS)
 
     # Market cap via yfinance (works for all exchanges)
     market_cap = get_market_cap_yf(ticker)
@@ -625,12 +766,274 @@ def _do_refresh(idx: str, tickers: list):
     })
 
 
+def _str_to_bool(value: Optional[str], default: bool = False) -> bool:
+    if value is None:
+        return default
+    return value.lower() in ("1", "true", "yes", "on")
+
+
+def get_stock_by_ticker(idx: str, ticker: str) -> Optional[dict]:
+    with sqlite3.connect(DB_PATH) as con:
+        con.row_factory = sqlite3.Row
+        row = con.execute(
+            "SELECT * FROM stocks WHERE idx=? AND UPPER(ticker)=UPPER(?) LIMIT 1",
+            (idx, ticker),
+        ).fetchone()
+    if not row:
+        return None
+    d = dict(row)
+    if d.get("signals"):
+        try:
+            d["signals"] = json.loads(d["signals"])
+        except Exception:
+            d["signals"] = []
+    return d
+
+
+def get_stocks_for_api(idx: Optional[str] = None) -> list[dict]:
+    query = "SELECT * FROM stocks"
+    params = []
+    if idx:
+        query += " WHERE idx=?"
+        params.append(idx)
+    query += " ORDER BY score DESC NULLS LAST"
+    with sqlite3.connect(DB_PATH) as con:
+        con.row_factory = sqlite3.Row
+        rows = con.execute(query, tuple(params)).fetchall()
+    output = []
+    for row in rows:
+        item = dict(row)
+        if item.get("signals"):
+            try:
+                item["signals"] = json.loads(item["signals"])
+            except Exception:
+                item["signals"] = []
+        output.append(item)
+    return output
+
+
 # ─────────────────────────────────────────
 # FLASK ROUTES
 # ─────────────────────────────────────────
 @app.route("/")
 def index():
     return render_template("index.html", indices=INDICES)
+
+
+@app.route("/api/settings/scoring", methods=["GET", "POST"])
+def api_settings_scoring():
+    global SCORING_SETTINGS
+
+    if request.method == "GET":
+        return jsonify({
+            "settings": SCORING_SETTINGS,
+            "profiles": SCORING_PROFILES,
+        })
+
+    payload = request.get_json(silent=True) or {}
+    if payload.get("reset"):
+        SCORING_SETTINGS = validate_scoring_settings(_json_clone(DEFAULT_SCORING_SETTINGS))
+    else:
+        merged = _merge_dict(SCORING_SETTINGS, payload)
+        requested_profile = payload.get("profile")
+        if requested_profile in SCORING_PROFILES:
+            if "weights" not in payload:
+                merged["weights"] = SCORING_PROFILES[requested_profile]["weights"]
+            if "thresholds" not in payload:
+                merged["thresholds"] = SCORING_PROFILES[requested_profile]["thresholds"]
+        SCORING_SETTINGS = validate_scoring_settings(merged)
+
+    save_scoring_settings(SCORING_SETTINGS)
+    return jsonify({
+        "ok": True,
+        "settings": SCORING_SETTINGS,
+        "note": "Settings saved. Run refresh to re-score all stocks.",
+    })
+
+
+@app.route("/api/indices/<idx>/constituents")
+def api_index_constituents(idx: str):
+    if idx not in INDICES:
+        return jsonify({"error": "Unknown index"}), 404
+    tickers = [{"ticker": t, "name": n} for t, n in INDICES[idx]["tickers"]]
+    return jsonify({
+        "index": idx,
+        "label": INDICES[idx]["label"],
+        "count": len(tickers),
+        "constituents": tickers,
+    })
+
+
+@app.route("/api/marketstack/underlyings/<idx>")
+def api_marketstack_underlyings(idx: str):
+    if idx not in INDICES:
+        return jsonify({"error": "Unknown index"}), 404
+    if not API_KEY:
+        return jsonify({"error": "MARKETSTACK_API_KEY missing"}), 400
+
+    default_exchange_map = {
+        "cac40": ["XPAR"],
+        "dax40": ["XFRA", "XETR"],
+        "nasdaq100": ["XNAS"],
+    }
+    exchanges = request.args.get("exchanges")
+    if exchanges:
+        exchange_codes = [e.strip().upper() for e in exchanges.split(",") if e.strip()]
+    else:
+        exchange_codes = default_exchange_map.get(idx, [])
+
+    limit = max(1, min(1000, _as_int(request.args.get("limit"), 200)))
+    max_pages = max(1, min(15, _as_int(request.args.get("max_pages"), 3)))
+
+    candidates_map = {}
+    for ex in exchange_codes:
+        offset = 0
+        for _ in range(max_pages):
+            payload = {"exchange": ex, "limit": limit, "offset": offset}
+            data = api_get("/tickers", payload, base=BASE_V2) or api_get("/tickers", payload, base=BASE_V1)
+            if not data:
+                break
+
+            rows = data.get("data", []) if isinstance(data, dict) else []
+            if not rows:
+                break
+            for row in rows:
+                symbol = row.get("symbol")
+                if not symbol:
+                    continue
+                candidates_map[symbol] = {
+                    "ticker": symbol,
+                    "name": row.get("name"),
+                    "exchange": ex,
+                }
+
+            pagination = data.get("pagination", {}) if isinstance(data, dict) else {}
+            total = pagination.get("total")
+            count = pagination.get("count") or len(rows)
+            offset += count
+            if total is not None and offset >= total:
+                break
+            if count == 0:
+                break
+
+    manual = [{"ticker": t, "name": n} for t, n in INDICES[idx]["tickers"]]
+    manual_set = {m["ticker"] for m in manual}
+    candidates = sorted(candidates_map.values(), key=lambda x: x["ticker"])
+
+    in_manual = [c for c in candidates if c["ticker"] in manual_set]
+    return jsonify({
+        "index": idx,
+        "label": INDICES[idx]["label"],
+        "exchanges": exchange_codes,
+        "manual_constituents_count": len(manual),
+        "marketstack_candidates_count": len(candidates),
+        "manual_found_in_candidates": len(in_manual),
+        "manual_constituents": manual,
+        "marketstack_candidates": candidates,
+        "note": "Marketstack /tickers returns exchange universes; no official endpoint provides exact index membership.",
+    })
+
+
+@app.route("/api/v1/stocks")
+def api_v1_stocks():
+    idx = request.args.get("idx")
+    if idx and idx not in INDICES:
+        return jsonify({"error": "Unknown index"}), 404
+
+    reco = request.args.get("reco")
+    min_score = request.args.get("min_score", type=float)
+    max_score = request.args.get("max_score", type=float)
+    include_errors = _str_to_bool(request.args.get("include_errors"), default=False)
+    limit = max(1, min(5000, _as_int(request.args.get("limit"), 500)))
+
+    rows = get_stocks_for_api(idx)
+    out = []
+    for row in rows:
+        if not include_errors and row.get("error"):
+            continue
+        score = row.get("score")
+        if min_score is not None and (score is None or score < min_score):
+            continue
+        if max_score is not None and (score is None or score > max_score):
+            continue
+        if reco and row.get("reco") != reco:
+            continue
+        out.append(row)
+        if len(out) >= limit:
+            break
+
+    return jsonify({
+        "count": len(out),
+        "items": out,
+        "scoring_settings": SCORING_SETTINGS,
+    })
+
+
+@app.route("/api/v1/stocks/<idx>/<path:ticker>")
+def api_v1_stock_detail(idx: str, ticker: str):
+    if idx not in INDICES:
+        return jsonify({"error": "Unknown index"}), 404
+    row = get_stock_by_ticker(idx, ticker)
+    if not row:
+        return jsonify({"error": "Ticker not found in local DB", "idx": idx, "ticker": ticker}), 404
+    return jsonify({
+        "index": idx,
+        "label": INDICES[idx]["label"],
+        "stock": row,
+        "scoring_settings": SCORING_SETTINGS,
+    })
+
+
+def _json_export_response(payload: dict, filename: str):
+    body = json.dumps(payload, ensure_ascii=False, indent=2)
+    resp = make_response(body)
+    resp.headers["Content-Type"] = "application/json; charset=utf-8"
+    resp.headers["Content-Disposition"] = f'attachment; filename="{filename}"'
+    return resp
+
+
+@app.route("/api/export/<idx>.json")
+def api_export_index_json(idx: str):
+    if idx not in INDICES:
+        return jsonify({"error": "Unknown index"}), 404
+    include_errors = _str_to_bool(request.args.get("include_errors"), default=True)
+    stocks = get_stocks(idx)
+    if not include_errors:
+        stocks = [s for s in stocks if not s.get("error")]
+
+    now = datetime.utcnow().strftime("%Y%m%d_%H%M%S")
+    payload = {
+        "generated_at_utc": datetime.utcnow().isoformat() + "Z",
+        "index": idx,
+        "label": INDICES[idx]["label"],
+        "stocks_count": len(stocks),
+        "scoring_settings": SCORING_SETTINGS,
+        "stocks": stocks,
+    }
+    return _json_export_response(payload, f"screener_{idx}_{now}.json")
+
+
+@app.route("/api/export/all.json")
+def api_export_all_json():
+    include_errors = _str_to_bool(request.args.get("include_errors"), default=True)
+    payload_indices = {}
+    for idx, meta in INDICES.items():
+        stocks = get_stocks(idx)
+        if not include_errors:
+            stocks = [s for s in stocks if not s.get("error")]
+        payload_indices[idx] = {
+            "label": meta["label"],
+            "count": len(stocks),
+            "stocks": stocks,
+        }
+
+    now = datetime.utcnow().strftime("%Y%m%d_%H%M%S")
+    payload = {
+        "generated_at_utc": datetime.utcnow().isoformat() + "Z",
+        "indices": payload_indices,
+        "scoring_settings": SCORING_SETTINGS,
+    }
+    return _json_export_response(payload, f"screener_all_{now}.json")
 
 
 @app.route("/api/stocks/<idx>")
@@ -697,6 +1100,30 @@ def api_test_ticker(ticker: str):
         "limit": 10,
     })
     return jsonify({"ticker": ticker, "result": result})
+
+
+@app.route("/api/config/status")
+def api_config_status():
+    return jsonify({"has_key": bool(API_KEY)})
+
+
+@app.route("/api/config/key", methods=["POST"])
+def api_config_set_key():
+    global API_KEY
+    data = request.get_json()
+    key = (data or {}).get("key", "").strip()
+    if not key:
+        return jsonify({"error": "Clé vide"}), 400
+    env_path = Path(__file__).parent / ".env"
+    lines = []
+    if env_path.exists():
+        with open(env_path) as f:
+            lines = [l for l in f.readlines() if not l.startswith("MARKETSTACK_API_KEY=")]
+    lines.append(f"MARKETSTACK_API_KEY={key}\n")
+    with open(env_path, "w") as f:
+        f.writelines(lines)
+    API_KEY = key
+    return jsonify({"ok": True})
 
 
 @app.route("/api/indices")
